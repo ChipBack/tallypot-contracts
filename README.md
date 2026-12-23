@@ -5,9 +5,8 @@ group collections on Stellar, where members can leave before their money is spen
 
 > In development. Deployed on testnet only, not audited.
 
-The base rules are in
+The rules are in
 [ALGORITHM.md](https://github.com/ChipBack/tallypot-docs/blob/main/ALGORITHM.md).
-The waiting period and chip back described here are newer than that document.
 
 ## Waiting period and chip back
 
