@@ -10,8 +10,13 @@ pub const MAX_TEXT: u32 = 64;
 pub const DAY_IN_SECONDS: u64 = 86_400;
 /// Longest time a collection can stay open.
 pub const MAX_DURATION: u64 = 90 * DAY_IN_SECONDS;
-/// How long a payout or officer-change request can be approved.
+/// How long a payout or officer-change request can be approved, and how long an
+/// approved payout can be paid once its wait is over.
 pub const REQUEST_TTL: u64 = 14 * DAY_IN_SECONDS;
+
+/// Longest wait between approving a payout and paying it. The shortest is set
+/// once per deployment.
+pub const MAX_NOTICE: u64 = 14 * DAY_IN_SECONDS;
 
 /// Ledgers close about every 5 seconds.
 pub const DAY_IN_LEDGERS: u32 = 17_280;
@@ -24,6 +29,7 @@ pub enum DataKey {
     NextGroupId,
     NextCollectionId,
     NextPayoutId,
+    MinNotice,
     Group(u32),
     /// (group, address): set when the address is a member.
     Member(u32, Address),
@@ -55,10 +61,17 @@ pub struct Collection {
     pub amount: i128,
     pub target: i128,
     pub deadline: u64,
+    /// Seconds an approved payout must wait before it can be paid.
+    pub notice: u64,
     /// Everything ever paid in. Never goes down.
     pub total: i128,
     /// What the contract still holds for this collection.
     pub balance: i128,
+    /// How many payers took their share back and left.
+    pub left: u32,
+    /// The last approved payout, until it is paid, failed or cancelled. It may have
+    /// expired; `storage::has_live_payout` checks that.
+    pub approved_payout: Option<u32>,
 }
 
 /// Worked out by `storage::status`, never stored.
@@ -78,14 +91,19 @@ pub enum CollectionStatus {
 pub struct Payment {
     pub paid_at: u64,
     pub refunded: bool,
+    pub chipped_back: Option<i128>,
 }
 
 #[contracttype]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PayoutStatus {
     Pending,
+    /// Waiting to be paid. Members can chip back until it is.
+    Approved,
     Executed,
     Cancelled,
+    /// Could not be paid when its wait was over.
+    Failed,
 }
 
 #[contracttype]
@@ -96,6 +114,10 @@ pub struct Payout {
     pub amount: i128,
     pub note: String,
     pub requested_by: Address,
+    pub approved_by: Option<Address>,
+    /// When it can be paid. Empty until it is approved.
+    pub payable_at: Option<u64>,
+    /// Last second to approve it or, once approved, to pay it.
     pub expires_at: u64,
     pub status: PayoutStatus,
 }
@@ -123,4 +145,6 @@ pub struct MemberPayment {
     pub member: Address,
     pub paid_at: Option<u64>,
     pub refunded: bool,
+    /// What the member took back on leaving. Empty if they have not left.
+    pub chipped_back: Option<i128>,
 }

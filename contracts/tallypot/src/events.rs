@@ -27,6 +27,7 @@ pub struct CollectionOpened {
     pub amount: i128,
     pub target: i128,
     pub deadline: u64,
+    pub notice: u64,
 }
 
 #[contractevent]
@@ -49,6 +50,15 @@ pub struct Refunded {
 }
 
 #[contractevent]
+pub struct ChippedBack {
+    #[topic]
+    pub collection_id: u32,
+    #[topic]
+    pub member: Address,
+    pub amount: i128,
+}
+
+#[contractevent]
 pub struct PayoutRequested {
     #[topic]
     pub collection_id: u32,
@@ -62,6 +72,17 @@ pub struct PayoutRequested {
 }
 
 #[contractevent]
+pub struct PayoutApproved {
+    #[topic]
+    pub collection_id: u32,
+    #[topic]
+    pub payout_id: u32,
+    pub approved_by: Address,
+    pub payable_at: u64,
+    pub expires_at: u64,
+}
+
+#[contractevent]
 pub struct PayoutExecuted {
     #[topic]
     pub collection_id: u32,
@@ -70,6 +91,14 @@ pub struct PayoutExecuted {
     pub approved_by: Address,
     pub payee: Address,
     pub amount: i128,
+}
+
+#[contractevent]
+pub struct PayoutFailed {
+    #[topic]
+    pub collection_id: u32,
+    #[topic]
+    pub payout_id: u32,
 }
 
 #[contractevent]
