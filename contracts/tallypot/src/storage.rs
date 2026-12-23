@@ -4,8 +4,8 @@ use soroban_sdk::{Address, Env, IntoVal, TryFromVal, Val};
 
 use crate::errors::Error;
 use crate::types::{
-    Collection, CollectionStatus, DataKey, Group, OfficerChange, Payment, Payout, TTL_EXTEND_TO,
-    TTL_THRESHOLD,
+    Collection, CollectionStatus, DataKey, Group, OfficerChange, Payment, Payout, MAX_NOTICE,
+    TTL_EXTEND_TO, TTL_THRESHOLD,
 };
 
 fn get<T: TryFromVal<Env, Val>>(env: &Env, key: &DataKey) -> Option<T> {
@@ -29,6 +29,19 @@ fn take_id(env: &Env, key: &DataKey) -> u32 {
     let id: u32 = env.storage().instance().get(key).unwrap_or(0);
     env.storage().instance().set(key, &(id + 1));
     id
+}
+
+pub fn min_notice(env: &Env) -> u64 {
+    env.storage()
+        .instance()
+        .get(&DataKey::MinNotice)
+        .unwrap_or(MAX_NOTICE)
+}
+
+pub fn save_min_notice(env: &Env, min_notice: u64) {
+    env.storage()
+        .instance()
+        .set(&DataKey::MinNotice, &min_notice);
 }
 
 /// Returns the next free group ID and marks it as used. IDs start at 0.
@@ -139,5 +152,14 @@ pub fn status(env: &Env, collection: &Collection) -> CollectionStatus {
         CollectionStatus::Open
     } else {
         CollectionStatus::Failed
+    }
+}
+
+/// True while an approved payout is waiting or can still be paid. Only then can
+/// members chip back, and no second payout can be approved.
+pub fn has_live_payout(env: &Env, collection: &Collection) -> Result<bool, Error> {
+    match collection.approved_payout {
+        Some(id) => Ok(env.ledger().timestamp() <= load_payout(env, id)?.expires_at),
+        None => Ok(false),
     }
 }

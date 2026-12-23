@@ -1,13 +1,14 @@
 //! Tests for `collections.rs`.
 
 use soroban_sdk::testutils::Events as _;
-use soroban_sdk::{Address, Event as _, Vec};
+use soroban_sdk::{Address, Env, Event as _, Vec};
 
-use super::common::{Setup, START};
+use super::common::{Setup, MIN_NOTICE, NOTICE, START};
 use crate::errors::Error;
 use crate::events::{CollectionOpened, Paid, Refunded};
 use crate::types::CollectionStatus::{Failed, Funded, Open};
-use crate::types::{MemberPayment, DAY_IN_SECONDS, MAX_DURATION};
+use crate::types::{MemberPayment, DAY_IN_SECONDS, MAX_DURATION, MAX_NOTICE};
+use crate::{Tallypot, TallypotClient};
 
 /// What `Setup::save_collection` uses.
 const AMOUNT: i128 = 10;
@@ -30,9 +31,15 @@ fn open_collection_saves_it_and_emits_an_event() {
     let s = Setup::new();
     let (group, officers) = s.save_group(3);
     let officer = officers.get_unchecked(2);
-    let id = s
-        .client
-        .open_collection(&officer, &group, &s.text("Hall"), &10, &300, &DEADLINE);
+    let id = s.client.open_collection(
+        &officer,
+        &group,
+        &s.text("Hall"),
+        &10,
+        &300,
+        &DEADLINE,
+        &NOTICE,
+    );
     assert_eq!(s.env.auths()[0].0, officer);
     assert_eq!(
         s.env.events().all(),
@@ -43,6 +50,7 @@ fn open_collection_saves_it_and_emits_an_event() {
             amount: 10,
             target: 300,
             deadline: DEADLINE,
+            notice: NOTICE,
         }
         .to_xdr(&s.env, &s.client.address)]
     );
@@ -53,6 +61,7 @@ fn open_collection_saves_it_and_emits_an_event() {
     assert_eq!((c.group_id, c.title), (group, s.text("Hall")));
     assert_eq!((c.amount, c.target, c.deadline), (10, 300, DEADLINE));
     assert_eq!((c.total, c.balance), (0, 0));
+    assert_eq!((c.notice, c.left, c.approved_payout), (NOTICE, 0, None));
 }
 
 #[test]
@@ -68,6 +77,7 @@ fn open_collection_checks_amounts_dates_and_title() {
                 &amount,
                 &target,
                 &deadline,
+                &NOTICE,
             )
             .map(|_| ())
     };
@@ -87,6 +97,54 @@ fn open_collection_checks_amounts_dates_and_title() {
 }
 
 #[test]
+fn the_notice_must_be_between_the_minimum_and_14_days() {
+    let s = Setup::new();
+    let (group, officers) = s.save_group(3);
+    assert_eq!(s.client.get_min_notice(), MIN_NOTICE);
+    let open = |notice: u64| {
+        s.client
+            .try_open_collection(
+                &officers.get_unchecked(0),
+                &group,
+                &s.text("t"),
+                &10,
+                &10,
+                &DEADLINE,
+                &notice,
+            )
+            .map(|_| ())
+    };
+    assert_eq!(MAX_NOTICE, 14 * DAY_IN_SECONDS);
+    for bad in [0, MIN_NOTICE - 1, MAX_NOTICE + 1, u64::MAX] {
+        assert_eq!(open(bad), Err(Ok(Error::BadNotice)));
+    }
+    assert_eq!(open(MIN_NOTICE), Ok(()));
+    assert_eq!(open(MAX_NOTICE), Ok(()));
+}
+
+#[test]
+fn the_smallest_and_largest_minimum_notice_can_be_deployed() {
+    let env = Env::default();
+    for min_notice in [1, MAX_NOTICE] {
+        let contract = env.register(Tallypot, (min_notice,));
+        let client = TallypotClient::new(&env, &contract);
+        assert_eq!(client.get_min_notice(), min_notice);
+    }
+}
+
+#[test]
+#[should_panic(expected = "#23")]
+fn a_minimum_notice_of_zero_cannot_be_deployed() {
+    Env::default().register(Tallypot, (0u64,));
+}
+
+#[test]
+#[should_panic(expected = "#23")]
+fn a_minimum_notice_over_14_days_cannot_be_deployed() {
+    Env::default().register(Tallypot, (MAX_NOTICE + 1,));
+}
+
+#[test]
 fn open_collection_is_for_officers_only() {
     let s = Setup::new();
     let (group, officers) = s.save_group(3);
@@ -94,7 +152,7 @@ fn open_collection_is_for_officers_only() {
     let officer = officers.get_unchecked(0);
     let open = |who: &Address, group: u32| {
         s.client
-            .try_open_collection(who, &group, &s.text("t"), &10, &10, &DEADLINE)
+            .try_open_collection(who, &group, &s.text("t"), &10, &10, &DEADLINE, &NOTICE)
     };
     assert_eq!(open(&officer, 99), Err(Ok(Error::GroupNotFound)));
     assert_eq!(open(&member, group), Err(Ok(Error::NotOfficer)));
@@ -135,6 +193,7 @@ fn pay_moves_the_money_and_records_it() {
         member: members.get_unchecked(index),
         paid_at,
         refunded: false,
+        chipped_back: None,
     };
     assert_eq!(
         s.client.get_payments(&id, &0, &20),

@@ -3,6 +3,9 @@
 //!
 //! Members pay toward a target. If it is reached, two officers can spend the
 //! money. If it is not, every payer gets their money back.
+//!
+//! An approved payout waits before it is paid. During the wait any payer can chip
+//! back: take their share of what is left and leave.
 
 use soroban_sdk::{contract, contractimpl, Address, Env, String, Vec};
 
@@ -18,13 +21,29 @@ mod test;
 pub mod types;
 
 use errors::Error;
-use types::{CollectionInfo, Group, MemberPayment, OfficerChange, Payout};
+use types::{
+    CollectionInfo, Group, MemberPayment, OfficerChange, Payout, PayoutStatus, MAX_NOTICE,
+};
 
 #[contract]
 pub struct Tallypot;
 
 #[contractimpl]
 impl Tallypot {
+    /// `min_notice` is the shortest payout wait, in seconds, that a collection on
+    /// this deployment can have.
+    pub fn __constructor(env: Env, min_notice: u64) -> Result<(), Error> {
+        if min_notice == 0 || min_notice > MAX_NOTICE {
+            return Err(Error::BadNotice);
+        }
+        storage::save_min_notice(&env, min_notice);
+        Ok(())
+    }
+
+    pub fn get_min_notice(env: Env) -> u64 {
+        storage::min_notice(&env)
+    }
+
     /// Creates a group and returns its ID. `creator` must be one of the officers.
     pub fn create_group(
         env: Env,
@@ -64,7 +83,9 @@ impl Tallypot {
         groups::get_members(&env, group_id, start, limit)
     }
 
-    /// Opens a collection and returns its ID.
+    /// Opens a collection and returns its ID. `notice` is how many seconds an approved
+    /// payout must wait, and cannot be changed later.
+    #[allow(clippy::too_many_arguments)]
     pub fn open_collection(
         env: Env,
         officer: Address,
@@ -73,8 +94,11 @@ impl Tallypot {
         amount: i128,
         target: i128,
         deadline: u64,
+        notice: u64,
     ) -> Result<u32, Error> {
-        collections::open_collection(&env, officer, group_id, title, amount, target, deadline)
+        collections::open_collection(
+            &env, officer, group_id, title, amount, target, deadline, notice,
+        )
     }
 
     /// Pays the collection's fixed amount.
@@ -88,11 +112,17 @@ impl Tallypot {
         collections::refund(&env, collection_id, member)
     }
 
+    /// Takes back the member's share of what is left, and returns it. Works only while
+    /// an approved payout has not been paid. The member cannot pay in again.
+    pub fn chip_back(env: Env, member: Address, collection_id: u32) -> Result<i128, Error> {
+        collections::chip_back(&env, member, collection_id)
+    }
+
     pub fn get_collection(env: Env, collection_id: u32) -> Result<CollectionInfo, Error> {
         collections::get_collection(&env, collection_id)
     }
 
-    /// Returns who has and has not paid, in member order.
+    /// Returns who has paid, was refunded or left, in member order.
     pub fn get_payments(
         env: Env,
         collection_id: u32,
@@ -114,13 +144,19 @@ impl Tallypot {
         payouts::request_payout(&env, officer, collection_id, payee, amount, note)
     }
 
-    /// Approves a payout and sends the money. The approver can be neither the officer
+    /// Approves a payout, which starts its wait. The approver can be neither the officer
     /// who requested it nor the payee.
     pub fn approve_payout(env: Env, officer: Address, payout_id: u32) -> Result<(), Error> {
         payouts::approve_payout(&env, officer, payout_id)
     }
 
-    /// Cancels a pending payout. Only the officer who requested it can.
+    /// Pays an approved payout once its wait is over. Anyone can call it. Returns
+    /// `Failed` if too little money is left, or if either officer was replaced.
+    pub fn execute_payout(env: Env, payout_id: u32) -> Result<PayoutStatus, Error> {
+        payouts::execute_payout(&env, payout_id)
+    }
+
+    /// Cancels a payout that has not been paid. Only the officer who requested it can.
     pub fn cancel_payout(env: Env, payout_id: u32) -> Result<(), Error> {
         payouts::cancel_payout(&env, payout_id)
     }

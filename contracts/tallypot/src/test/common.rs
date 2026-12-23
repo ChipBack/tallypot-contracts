@@ -10,6 +10,10 @@ use crate::types::{Collection, Group, DAY_IN_SECONDS};
 use crate::{storage, Tallypot, TallypotClient};
 
 pub const START: u64 = 1_800_000_000;
+/// The shortest wait the test contract allows.
+pub const MIN_NOTICE: u64 = 60;
+/// The wait on collections made by `Setup::save_collection`.
+pub const NOTICE: u64 = DAY_IN_SECONDS;
 
 pub struct Setup {
     pub env: Env,
@@ -22,7 +26,7 @@ impl Setup {
         let env = Env::default();
         env.mock_all_auths();
         env.ledger().set_timestamp(START);
-        let contract = env.register(Tallypot, ());
+        let contract = env.register(Tallypot, (MIN_NOTICE,));
         let client = TallypotClient::new(&env, &contract);
         let token = env
             .register_stellar_asset_contract_v2(Address::generate(&env))
@@ -103,8 +107,11 @@ impl Setup {
             amount: 10,
             target,
             deadline: START + 7 * DAY_IN_SECONDS,
+            notice: NOTICE,
             total: paid,
             balance: paid,
+            left: 0,
+            approved_payout: None,
         };
         self.in_contract(|| {
             let id = storage::take_collection_id(&self.env);

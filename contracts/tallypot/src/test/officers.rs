@@ -3,7 +3,7 @@
 use soroban_sdk::testutils::{Address as _, Events as _};
 use soroban_sdk::{vec, Address, Event as _};
 
-use super::common::{Setup, START};
+use super::common::{Setup, NOTICE, START};
 use crate::errors::Error;
 use crate::events::{OfficerChangeProposed, OfficerChanged};
 use crate::types::{OfficerChange, REQUEST_TTL};
@@ -166,7 +166,7 @@ fn the_replaced_officer_loses_every_right() {
         Err(Ok(Error::NotOfficer))
     );
     assert_eq!(
-        client.try_open_collection(&t.c, &t.group, &note, &10, &10, &(START + 1)),
+        client.try_open_collection(&t.c, &t.group, &note, &10, &10, &(START + 1), &NOTICE),
         Err(Ok(Error::NotOfficer))
     );
     assert_eq!(t.propose(&t.c, &t.a, &stranger), Err(Error::NotOfficer));
@@ -177,6 +177,8 @@ fn the_replaced_officer_loses_every_right() {
 
     // The new officer has them instead.
     client.approve_payout(&t.new, &pending);
+    t.s.set_time(START + NOTICE);
+    client.execute_payout(&pending);
     assert_eq!(t.s.balance(&payee), 10);
 }
 

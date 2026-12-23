@@ -27,4 +27,10 @@ pub enum Error {
     PayoutNotPending = 20,
     RequestExpired = 21,
     ApproverNotAllowed = 22,
+    BadNotice = 23,
+    PayoutAlreadyLive = 24,
+    PayoutNotApproved = 25,
+    PayoutNotReady = 26,
+    NoLivePayout = 27,
+    AlreadyLeft = 28,
 }

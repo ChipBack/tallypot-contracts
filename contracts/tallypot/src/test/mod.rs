@@ -1,3 +1,4 @@
+mod chip_back;
 mod collections;
 mod common;
 mod flows;
