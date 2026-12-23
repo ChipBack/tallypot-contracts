@@ -3,8 +3,8 @@
 The Soroban contract behind [Tallypot](https://github.com/tallypot): all-or-nothing
 group collections on Stellar.
 
-> In development. The shared types and helpers are in place; most functions are not
-> written yet. Not deployed, not audited.
+> In development. Every function in the spec is written and tested. Not deployed,
+> not audited.
 
 The rules are in
 [ALGORITHM.md](https://github.com/tallypot/tallypot-docs/blob/main/ALGORITHM.md).
@@ -19,9 +19,19 @@ cargo test
 stellar contract build
 ```
 
+## Deploy to testnet
+
+```bash
+stellar keys generate tallypot-deployer --network testnet --fund
+scripts/deploy-testnet.sh tallypot-deployer
+```
+
+The script prints the contract ID. The key stays in your Stellar CLI; never put
+one in this repository.
+
 ## Layout
 
-Everything is in `contracts/tallypot/src`.
+The contract is in `contracts/tallypot/src`.
 
 | File | Contents |
 |---|---|
