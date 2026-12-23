@@ -1,7 +1,6 @@
 use soroban_sdk::{contractevent, Address, String, Vec};
 
 #[contractevent]
-#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct GroupCreated {
     #[topic]
     pub group_id: u32,
@@ -11,15 +10,14 @@ pub struct GroupCreated {
 }
 
 #[contractevent]
-#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MemberAdded {
     #[topic]
     pub group_id: u32,
+    #[topic]
     pub member: Address,
 }
 
 #[contractevent]
-#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CollectionOpened {
     #[topic]
     pub group_id: u32,
@@ -32,7 +30,6 @@ pub struct CollectionOpened {
 }
 
 #[contractevent]
-#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Paid {
     #[topic]
     pub collection_id: u32,
@@ -43,7 +40,6 @@ pub struct Paid {
 }
 
 #[contractevent]
-#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Refunded {
     #[topic]
     pub collection_id: u32,
@@ -53,13 +49,12 @@ pub struct Refunded {
 }
 
 #[contractevent]
-#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PayoutRequested {
     #[topic]
     pub collection_id: u32,
     #[topic]
     pub payout_id: u32,
-    pub officer: Address,
+    pub requested_by: Address,
     pub payee: Address,
     pub amount: i128,
     pub note: String,
@@ -67,19 +62,17 @@ pub struct PayoutRequested {
 }
 
 #[contractevent]
-#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PayoutExecuted {
     #[topic]
     pub collection_id: u32,
     #[topic]
     pub payout_id: u32,
-    pub officer: Address,
+    pub approved_by: Address,
     pub payee: Address,
     pub amount: i128,
 }
 
 #[contractevent]
-#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PayoutCancelled {
     #[topic]
     pub collection_id: u32,
@@ -88,17 +81,16 @@ pub struct PayoutCancelled {
 }
 
 #[contractevent]
-#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct OfficerChangeProposed {
     #[topic]
     pub group_id: u32,
+    #[topic]
     pub proposer: Address,
     pub old: Address,
     pub new: Address,
 }
 
 #[contractevent]
-#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct OfficerChanged {
     #[topic]
     pub group_id: u32,

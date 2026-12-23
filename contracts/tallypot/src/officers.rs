@@ -1,3 +1,4 @@
+// Delete this line once every function here is written.
 #![allow(unused_variables)]
 
 use soroban_sdk::{Address, Env};

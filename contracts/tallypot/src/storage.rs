@@ -1,3 +1,5 @@
+//! Shared storage helpers. Every save also extends the entry's lifetime.
+
 use soroban_sdk::{Address, Env, IntoVal, TryFromVal, Val};
 
 use crate::errors::Error;
@@ -6,30 +8,46 @@ use crate::types::{
     TTL_THRESHOLD,
 };
 
-fn save<V: IntoVal<Env, Val>>(env: &Env, key: &DataKey, value: &V) {
-    let persistent = env.storage().persistent();
-    persistent.set(key, value);
-    persistent.extend_ttl(key, TTL_THRESHOLD, TTL_EXTEND_TO);
+fn get<T: TryFromVal<Env, Val>>(env: &Env, key: &DataKey) -> Option<T> {
+    env.storage().persistent().get(key)
+}
+
+fn save<T: IntoVal<Env, Val>>(env: &Env, key: &DataKey, value: &T) {
+    let storage = env.storage().persistent();
+    storage.set(key, value);
+    storage.extend_ttl(key, TTL_THRESHOLD, TTL_EXTEND_TO);
+}
+
+/// Call this in every function that writes.
+pub fn extend_instance(env: &Env) {
     env.storage()
         .instance()
         .extend_ttl(TTL_THRESHOLD, TTL_EXTEND_TO);
 }
 
-fn load<V: TryFromVal<Env, Val>>(env: &Env, key: &DataKey) -> Option<V> {
-    env.storage().persistent().get(key)
-}
-
-/// Returns the id stored under `counter` and advances it. Ids start at 1.
-pub fn next_id(env: &Env, counter: &DataKey) -> u32 {
-    let instance = env.storage().instance();
-    let id: u32 = instance.get(counter).unwrap_or(1);
-    instance.set(counter, &(id + 1));
-    instance.extend_ttl(TTL_THRESHOLD, TTL_EXTEND_TO);
+fn take_id(env: &Env, key: &DataKey) -> u32 {
+    let id: u32 = env.storage().instance().get(key).unwrap_or(0);
+    env.storage().instance().set(key, &(id + 1));
     id
 }
 
+/// Returns the next free group ID and marks it as used. IDs start at 0.
+pub fn take_group_id(env: &Env) -> u32 {
+    take_id(env, &DataKey::NextGroupId)
+}
+
+/// Returns the next free collection ID and marks it as used.
+pub fn take_collection_id(env: &Env) -> u32 {
+    take_id(env, &DataKey::NextCollectionId)
+}
+
+/// Returns the next free payout ID and marks it as used.
+pub fn take_payout_id(env: &Env) -> u32 {
+    take_id(env, &DataKey::NextPayoutId)
+}
+
 pub fn load_group(env: &Env, group_id: u32) -> Result<Group, Error> {
-    load(env, &DataKey::Group(group_id)).ok_or(Error::GroupNotFound)
+    get(env, &DataKey::Group(group_id)).ok_or(Error::GroupNotFound)
 }
 
 pub fn save_group(env: &Env, group_id: u32, group: &Group) {
@@ -42,25 +60,26 @@ pub fn is_member(env: &Env, group_id: u32, address: &Address) -> bool {
         .has(&DataKey::Member(group_id, address.clone()))
 }
 
+/// Records a member at `index`. The caller updates `member_count`.
 pub fn save_member(env: &Env, group_id: u32, index: u32, address: &Address) {
     save(env, &DataKey::Member(group_id, address.clone()), &true);
     save(env, &DataKey::MemberAt(group_id, index), address);
 }
 
-pub fn load_member_at(env: &Env, group_id: u32, index: u32) -> Option<Address> {
-    load(env, &DataKey::MemberAt(group_id, index))
+pub fn member_at(env: &Env, group_id: u32, index: u32) -> Option<Address> {
+    get(env, &DataKey::MemberAt(group_id, index))
 }
 
 pub fn load_collection(env: &Env, collection_id: u32) -> Result<Collection, Error> {
-    load(env, &DataKey::Collection(collection_id)).ok_or(Error::CollectionNotFound)
+    get(env, &DataKey::Collection(collection_id)).ok_or(Error::CollectionNotFound)
 }
 
 pub fn save_collection(env: &Env, collection_id: u32, collection: &Collection) {
     save(env, &DataKey::Collection(collection_id), collection);
 }
 
-pub fn load_payment(env: &Env, collection_id: u32, member: &Address) -> Option<Payment> {
-    load(env, &DataKey::Payment(collection_id, member.clone()))
+pub fn get_payment(env: &Env, collection_id: u32, member: &Address) -> Option<Payment> {
+    get(env, &DataKey::Payment(collection_id, member.clone()))
 }
 
 pub fn save_payment(env: &Env, collection_id: u32, member: &Address, payment: &Payment) {
@@ -72,7 +91,7 @@ pub fn save_payment(env: &Env, collection_id: u32, member: &Address, payment: &P
 }
 
 pub fn load_payout(env: &Env, payout_id: u32) -> Result<Payout, Error> {
-    load(env, &DataKey::Payout(payout_id)).ok_or(Error::PayoutNotFound)
+    get(env, &DataKey::Payout(payout_id)).ok_or(Error::PayoutNotFound)
 }
 
 pub fn save_payout(env: &Env, payout_id: u32, payout: &Payout) {
@@ -84,7 +103,7 @@ pub fn load_officer_change(
     group_id: u32,
     proposer: &Address,
 ) -> Result<OfficerChange, Error> {
-    load(env, &DataKey::OfficerChange(group_id, proposer.clone())).ok_or(Error::ProposalNotFound)
+    get(env, &DataKey::OfficerChange(group_id, proposer.clone())).ok_or(Error::ProposalNotFound)
 }
 
 pub fn save_officer_change(env: &Env, group_id: u32, proposer: &Address, change: &OfficerChange) {
@@ -95,20 +114,24 @@ pub fn save_officer_change(env: &Env, group_id: u32, proposer: &Address, change:
     );
 }
 
-pub fn delete_officer_change(env: &Env, group_id: u32, proposer: &Address) {
+pub fn remove_officer_change(env: &Env, group_id: u32, proposer: &Address) {
     env.storage()
         .persistent()
         .remove(&DataKey::OfficerChange(group_id, proposer.clone()));
 }
 
+/// Checks the signature, then that `who` is an officer of the group.
 pub fn require_officer(group: &Group, who: &Address) -> Result<(), Error> {
     who.require_auth();
-    if !group.officers.contains(who) {
-        return Err(Error::NotOfficer);
+    if group.officers.contains(who) {
+        Ok(())
+    } else {
+        Err(Error::NotOfficer)
     }
-    Ok(())
 }
 
+/// `total` never goes down and a failed collection takes no payments, so a
+/// collection can never move between funded and failed.
 pub fn status(env: &Env, collection: &Collection) -> CollectionStatus {
     if collection.total >= collection.target {
         CollectionStatus::Funded

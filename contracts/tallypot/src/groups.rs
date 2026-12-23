@@ -3,9 +3,7 @@ use soroban_sdk::{Address, Env, String, Vec};
 use crate::errors::Error;
 use crate::events::{GroupCreated, MemberAdded};
 use crate::storage;
-use crate::types::{
-    DataKey, Group, MAX_MEMBERS_PER_CALL, MAX_OFFICERS, MAX_PAGE, MAX_TEXT, MIN_OFFICERS,
-};
+use crate::types::{Group, MAX_MEMBERS_PER_CALL, MAX_OFFICERS, MAX_PAGE, MAX_TEXT, MIN_OFFICERS};
 
 pub fn create_group(
     env: &Env,
@@ -25,7 +23,7 @@ pub fn create_group(
         return Err(Error::BadOfficerList);
     }
 
-    let group_id = storage::next_id(env, &DataKey::NextGroupId);
+    let group_id = storage::take_group_id(env);
     storage::save_group(
         env,
         group_id,
@@ -36,6 +34,7 @@ pub fn create_group(
             member_count: 0,
         },
     );
+    storage::extend_instance(env);
     GroupCreated {
         group_id,
         creator,
@@ -67,7 +66,16 @@ pub fn add_members(
         MemberAdded { group_id, member }.publish(env);
     }
     storage::save_group(env, group_id, &group);
+    storage::extend_instance(env);
     Ok(())
+}
+
+pub fn get_group(env: &Env, group_id: u32) -> Result<Group, Error> {
+    storage::load_group(env, group_id)
+}
+
+pub fn is_member(env: &Env, group_id: u32, address: Address) -> bool {
+    storage::is_member(env, group_id, &address)
 }
 
 pub fn get_members(
@@ -84,7 +92,7 @@ pub fn get_members(
     let end = start.saturating_add(limit).min(group.member_count);
     let mut members = Vec::new(env);
     for index in start..end {
-        if let Some(member) = storage::load_member_at(env, group_id, index) {
+        if let Some(member) = storage::member_at(env, group_id, index) {
             members.push_back(member);
         }
     }

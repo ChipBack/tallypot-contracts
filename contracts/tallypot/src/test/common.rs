@@ -1,133 +1,115 @@
+//! Shared test setup. `Setup::new` approves every signature; call
+//! `env.set_auths(&[])` before a call that must fail without one.
+#![allow(dead_code)]
+
 use soroban_sdk::testutils::{Address as _, Ledger as _};
 use soroban_sdk::token::{StellarAssetClient, TokenClient};
 use soroban_sdk::{Address, Env, String, Vec};
 
-use crate::storage;
-use crate::types::{Collection, DataKey, Group, Payment};
-use crate::{Tallypot, TallypotClient};
+use crate::types::{Collection, Group, DAY_IN_SECONDS};
+use crate::{storage, Tallypot, TallypotClient};
 
 pub const START: u64 = 1_800_000_000;
-pub const DAY: u64 = 24 * 60 * 60;
-pub const AMOUNT: i128 = 10;
-pub const STARTING_FUNDS: i128 = 1_000;
 
 pub struct Setup {
     pub env: Env,
     pub client: TallypotClient<'static>,
-    pub token: TokenClient<'static>,
-    pub officers: Vec<Address>,
+    pub token: Address,
 }
 
 impl Setup {
-    /// All signatures are mocked. Call `reject_all_signatures` to test without them.
     pub fn new() -> Self {
         let env = Env::default();
         env.mock_all_auths();
         env.ledger().set_timestamp(START);
-        let client = TallypotClient::new(&env, &env.register(Tallypot, ()));
-        let asset = env.register_stellar_asset_contract_v2(Address::generate(&env));
-        let token = TokenClient::new(&env, &asset.address());
-        let officers = Vec::from_array(
-            &env,
-            core::array::from_fn::<_, 3, _>(|_| Address::generate(&env)),
-        );
-        Setup {
-            env,
-            client,
-            token,
-            officers,
-        }
-    }
-
-    pub fn officer(&self, index: u32) -> Address {
-        self.officers.get_unchecked(index)
+        let contract = env.register(Tallypot, ());
+        let client = TallypotClient::new(&env, &contract);
+        let token = env
+            .register_stellar_asset_contract_v2(Address::generate(&env))
+            .address();
+        Self { env, client, token }
     }
 
     pub fn text(&self, value: &str) -> String {
         String::from_str(&self.env, value)
     }
 
-    pub fn funded_user(&self) -> Address {
+    pub fn set_time(&self, timestamp: u64) {
+        self.env.ledger().set_timestamp(timestamp);
+    }
+
+    /// A new address holding `amount` of the group token.
+    pub fn user(&self, amount: i128) -> Address {
         let user = Address::generate(&self.env);
-        StellarAssetClient::new(&self.env, &self.token.address).mint(&user, &STARTING_FUNDS);
+        self.mint(&user, amount);
         user
     }
 
-    pub fn funded_users(&self, count: u32) -> Vec<Address> {
-        let mut users = Vec::new(&self.env);
-        for _ in 0..count {
-            users.push_back(self.funded_user());
+    pub fn mint(&self, to: &Address, amount: i128) {
+        if amount > 0 {
+            StellarAssetClient::new(&self.env, &self.token).mint(to, &amount);
         }
-        users
     }
 
-    pub fn reject_all_signatures(&self) {
-        self.env.set_auths(&[]);
+    pub fn balance(&self, of: &Address) -> i128 {
+        TokenClient::new(&self.env, &self.token).balance(of)
     }
 
-    pub fn pass_time(&self, seconds: u64) {
-        let now = self.env.ledger().timestamp();
-        self.env.ledger().set_timestamp(now + seconds);
+    /// Runs `f` as the contract, for reading or writing its storage directly.
+    pub fn in_contract<T>(&self, f: impl FnOnce() -> T) -> T {
+        self.env.as_contract(&self.client.address, f)
     }
 
-    /// Writes a group straight to storage, without calling the contract.
-    pub fn save_group(&self, members: &Vec<Address>) -> u32 {
-        self.env.as_contract(&self.client.address, || {
-            let group_id = storage::next_id(&self.env, &DataKey::NextGroupId);
-            for (index, member) in members.iter().enumerate() {
-                storage::save_member(&self.env, group_id, index as u32, &member);
-            }
-            storage::save_group(
-                &self.env,
-                group_id,
-                &Group {
-                    name: self.text("Class of 2016"),
-                    token: self.token.address.clone(),
-                    officers: self.officers.clone(),
-                    member_count: members.len(),
-                },
-            );
-            group_id
-        })
-    }
-
-    /// Writes a collection of `AMOUNT` per member straight to storage, already
-    /// paid by `payers`, and mints the matching tokens to the contract.
-    /// The deadline is one day away.
-    pub fn save_collection(&self, group_id: u32, target: i128, payers: &Vec<Address>) -> u32 {
-        let total = AMOUNT * i128::from(payers.len());
-        if total > 0 {
-            StellarAssetClient::new(&self.env, &self.token.address)
-                .mint(&self.client.address, &total);
+    /// Saves a group straight to storage, without `create_group`.
+    pub fn save_group(&self, officer_count: u32) -> (u32, Vec<Address>) {
+        let mut officers = Vec::new(&self.env);
+        for _ in 0..officer_count {
+            officers.push_back(Address::generate(&self.env));
         }
-        self.env.as_contract(&self.client.address, || {
-            let now = self.env.ledger().timestamp();
-            let collection_id = storage::next_id(&self.env, &DataKey::NextCollectionId);
-            for payer in payers.iter() {
-                storage::save_payment(
-                    &self.env,
-                    collection_id,
-                    &payer,
-                    &Payment {
-                        paid_at: now,
-                        refunded: false,
-                    },
-                );
-            }
-            storage::save_collection(
-                &self.env,
-                collection_id,
-                &Collection {
-                    group_id,
-                    title: self.text("Hall hire"),
-                    amount: AMOUNT,
-                    target,
-                    deadline: now + DAY,
-                    total,
-                    balance: total,
-                },
-            );
-            collection_id
+        let group = Group {
+            name: self.text("Class of 2016"),
+            token: self.token.clone(),
+            officers: officers.clone(),
+            member_count: 0,
+        };
+        let id = self.in_contract(|| {
+            let id = storage::take_group_id(&self.env);
+            storage::save_group(&self.env, id, &group);
+            id
+        });
+        (id, officers)
+    }
+
+    /// Adds a member holding `amount`, without `add_members`.
+    pub fn save_member(&self, group_id: u32, amount: i128) -> Address {
+        let member = self.user(amount);
+        self.in_contract(|| {
+            let mut group = storage::load_group(&self.env, group_id).unwrap();
+            storage::save_member(&self.env, group_id, group.member_count, &member);
+            group.member_count += 1;
+            storage::save_group(&self.env, group_id, &group);
+        });
+        member
+    }
+
+    /// Saves a collection of 10 per member, due in 7 days, without
+    /// `open_collection`. `paid` is already in it, and the contract holds the
+    /// tokens. It is funded when `paid >= target`.
+    pub fn save_collection(&self, group_id: u32, target: i128, paid: i128) -> u32 {
+        self.mint(&self.client.address, paid);
+        let collection = Collection {
+            group_id,
+            title: self.text("Reunion hall"),
+            amount: 10,
+            target,
+            deadline: START + 7 * DAY_IN_SECONDS,
+            total: paid,
+            balance: paid,
+        };
+        self.in_contract(|| {
+            let id = storage::take_collection_id(&self.env);
+            storage::save_collection(&self.env, id, &collection);
+            id
         })
     }
 }

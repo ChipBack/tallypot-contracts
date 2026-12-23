@@ -1,7 +1,8 @@
 use soroban_sdk::contracterror;
 
+/// The numbers are part of the public interface. Add new ones at the end.
 #[contracterror]
-#[derive(Clone, Copy, Debug, Eq, PartialEq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u32)]
 pub enum Error {
     GroupNotFound = 1,

@@ -5,7 +5,7 @@ use crate::events::{CollectionOpened, Paid, Refunded};
 use crate::groups;
 use crate::storage;
 use crate::types::{
-    Collection, CollectionStatus, CollectionView, DataKey, Payment, MAX_DURATION, MAX_TEXT,
+    Collection, CollectionInfo, CollectionStatus, MemberPayment, Payment, MAX_DURATION, MAX_TEXT,
 };
 
 pub fn open_collection(
@@ -30,7 +30,7 @@ pub fn open_collection(
         return Err(Error::BadDeadline);
     }
 
-    let collection_id = storage::next_id(env, &DataKey::NextCollectionId);
+    let collection_id = storage::take_collection_id(env);
     storage::save_collection(
         env,
         collection_id,
@@ -44,6 +44,7 @@ pub fn open_collection(
             balance: 0,
         },
     );
+    storage::extend_instance(env);
     CollectionOpened {
         group_id,
         collection_id,
@@ -65,7 +66,7 @@ pub fn pay(env: &Env, member: Address, collection_id: u32) -> Result<(), Error> 
     if storage::status(env, &collection) == CollectionStatus::Failed {
         return Err(Error::CollectionClosed);
     }
-    if storage::load_payment(env, collection_id, &member).is_some() {
+    if storage::get_payment(env, collection_id, &member).is_some() {
         return Err(Error::AlreadyPaid);
     }
 
@@ -85,6 +86,7 @@ pub fn pay(env: &Env, member: Address, collection_id: u32) -> Result<(), Error> 
     collection.balance += amount;
     storage::save_collection(env, collection_id, &collection);
 
+    storage::extend_instance(env);
     TokenClient::new(env, &group.token).transfer(&member, env.current_contract_address(), &amount);
     Paid {
         collection_id,
@@ -102,7 +104,7 @@ pub fn refund(env: &Env, collection_id: u32, member: Address) -> Result<(), Erro
     if storage::status(env, &collection) != CollectionStatus::Failed {
         return Err(Error::NotRefundable);
     }
-    let mut payment = storage::load_payment(env, collection_id, &member).ok_or(Error::NotPaid)?;
+    let mut payment = storage::get_payment(env, collection_id, &member).ok_or(Error::NotPaid)?;
     if payment.refunded {
         return Err(Error::AlreadyRefunded);
     }
@@ -114,6 +116,7 @@ pub fn refund(env: &Env, collection_id: u32, member: Address) -> Result<(), Erro
     collection.balance -= amount;
     storage::save_collection(env, collection_id, &collection);
 
+    storage::extend_instance(env);
     TokenClient::new(env, &group.token).transfer(&env.current_contract_address(), &member, &amount);
     Refunded {
         collection_id,
@@ -124,10 +127,10 @@ pub fn refund(env: &Env, collection_id: u32, member: Address) -> Result<(), Erro
     Ok(())
 }
 
-pub fn get_collection(env: &Env, collection_id: u32) -> Result<CollectionView, Error> {
+pub fn get_collection(env: &Env, collection_id: u32) -> Result<CollectionInfo, Error> {
     let collection = storage::load_collection(env, collection_id)?;
     let status = storage::status(env, &collection);
-    Ok(CollectionView { collection, status })
+    Ok(CollectionInfo { collection, status })
 }
 
 pub fn get_payments(
@@ -135,15 +138,16 @@ pub fn get_payments(
     collection_id: u32,
     start: u32,
     limit: u32,
-) -> Result<Vec<(Address, Option<u64>, bool)>, Error> {
+) -> Result<Vec<MemberPayment>, Error> {
     let collection = storage::load_collection(env, collection_id)?;
     let mut rows = Vec::new(env);
     for member in groups::get_members(env, collection.group_id, start, limit)? {
-        let row = match storage::load_payment(env, collection_id, &member) {
-            Some(payment) => (member, Some(payment.paid_at), payment.refunded),
-            None => (member, None, false),
-        };
-        rows.push_back(row);
+        let payment = storage::get_payment(env, collection_id, &member);
+        rows.push_back(MemberPayment {
+            member,
+            paid_at: payment.as_ref().map(|p| p.paid_at),
+            refunded: payment.is_some_and(|p| p.refunded),
+        });
     }
     Ok(rows)
 }
