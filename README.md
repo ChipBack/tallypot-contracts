@@ -17,15 +17,38 @@ before paying, and never changes.
 From the approval until the money is sent, any member who paid can call `chip_back` and
 take an equal share of what is left. A member who leaves cannot pay into that collection again.
 
-Once the wait is over, anyone can call `execute_payout`. If too many members left and
-the money no longer covers the payout, or if either officer was replaced, the payout is
+Once the wait is over, anyone can call `execute_payout`. If the collection closed, if the
+money no longer covers the payout, or if either officer was replaced, the payout is
 recorded as `Failed` and nothing is sent.
+
+## Closing below the target
+
+If a member chips back and the payments still in add up to less than the target, the
+collection closes for good. Otherwise the officers could ask for the rest, and members
+who were not looking would lose their money.
+
+- No payout can be requested, approved or sent, and nobody can pay in. An approved payout
+  that was waiting is never sent, even if there is enough money left for it.
+- Everyone still in gets an equal share of what is left. Anyone can send it with `refund`,
+  which needs no signature. `chip_back` works too, for a member who tapped a moment late.
+- Shares round down, and whoever is last gets the remainder.
+- The contract emits `collection_closed`, and `get_collection` returns the status `Closed`.
+
+"Still in" counts payments, not the balance, so honest spending does not close a
+collection. With more payers than the target needs, it stays open until too many leave.
 
 ### Limits
 
 - Silence means the payout goes ahead. Members have to be told about it in time, and
   the contract cannot do that.
-- Members who leave can also sink an honest payout.
+- When the target needs everybody, one member who leaves stops the whole plan. The group
+  then has to open a new collection.
+- The rule protects the target, not every payment. While the payers still in meet the
+  target, officers can keep asking for payouts, and members who are not looking can lose
+  their money.
+- Dishonest officers can use that by adding fake payers with their own money, so that the
+  collection stays above its target when real members leave.
+- Money that was already spent stays spent. Closing shares out only what is left.
 - A share is part of what is left, not of what was paid. After earlier spending it is
   smaller, and that includes members who paid late.
 - Some DAOs already let members exit before a decision takes effect. The idea is not new.
@@ -56,7 +79,8 @@ one in this repository.
 
 ## Testnet deployment
 
-Deployed on 23 December 2026 with the script above. It holds test money only.
+Deployed on 23 December 2026 with the script above. It holds test money only. It was
+deployed before collections could close below their target, so it does not have that rule.
 
 - Contract: [`CDWAXCB5AY2OYSSHUQ2RS7NHB5HEPT3I2ENMFCZX3W6TAFANI2U5XF3B`](https://stellar.expert/explorer/testnet/contract/CDWAXCB5AY2OYSSHUQ2RS7NHB5HEPT3I2ENMFCZX3W6TAFANI2U5XF3B)
 - Wasm hash: `1e6324dd09bc1d03c5818d128c002e54f869a6298b962ed2f59aaacc9c3fa557`

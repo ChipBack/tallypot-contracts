@@ -67,7 +67,7 @@ pub struct Collection {
     pub total: i128,
     /// What the contract still holds for this collection.
     pub balance: i128,
-    /// How many payers took their share back and left.
+    /// How many payers got their share back, by chipping back or by a refund.
     pub left: u32,
     /// The last approved payout, until it is paid, failed or cancelled. It may have
     /// expired; `storage::has_live_payout` checks that.
@@ -80,10 +80,13 @@ pub struct Collection {
 pub enum CollectionStatus {
     /// Locked: no spending and no refunds.
     Open,
-    /// Can be spent, never refunded.
+    /// Can be spent, not refunded.
     Funded,
-    /// Can be refunded, never spent.
+    /// Missed its target. Can be refunded, never spent.
     Failed,
+    /// Reached its target, but the payers still in no longer add up to it. What is
+    /// left can be refunded, never spent.
+    Closed,
 }
 
 #[contracttype]
@@ -144,6 +147,8 @@ pub struct CollectionInfo {
 pub struct MemberPayment {
     pub member: Address,
     pub paid_at: Option<u64>,
+    /// The `Refunded` event has the amount, which can be less than was paid if the
+    /// collection had closed after some of the money was spent.
     pub refunded: bool,
     /// What the member took back on leaving. Empty if they have not left.
     pub chipped_back: Option<i128>,

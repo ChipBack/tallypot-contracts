@@ -19,9 +19,7 @@ pub fn request_payout(
     let collection = storage::load_collection(env, collection_id)?;
     let group = storage::load_group(env, collection.group_id)?;
     storage::require_officer(&group, &officer)?;
-    if storage::status(env, &collection) != CollectionStatus::Funded {
-        return Err(Error::NotFunded);
-    }
+    storage::require_funded(env, &collection)?;
     if amount <= 0 {
         return Err(Error::BadAmount);
     }
@@ -72,6 +70,7 @@ pub fn approve_payout(env: &Env, officer: Address, payout_id: u32) -> Result<(),
     let mut collection = storage::load_collection(env, payout.collection_id)?;
     let group = storage::load_group(env, collection.group_id)?;
     storage::require_officer(&group, &officer)?;
+    storage::require_funded(env, &collection)?;
     if payout.status != PayoutStatus::Pending {
         return Err(Error::PayoutNotPending);
     }
@@ -135,7 +134,9 @@ pub fn execute_payout(env: &Env, payout_id: u32) -> Result<PayoutStatus, Error> 
 
     let mut collection = storage::load_collection(env, payout.collection_id)?;
     let group = storage::load_group(env, collection.group_id)?;
-    let can_pay = payout.amount <= collection.balance
+    // A closed collection may still hold enough, but that money is for its payers.
+    let can_pay = storage::status(env, &collection) == CollectionStatus::Funded
+        && payout.amount <= collection.balance
         && group.officers.contains(&payout.requested_by)
         && group.officers.contains(&approved_by);
     payout.status = if can_pay {

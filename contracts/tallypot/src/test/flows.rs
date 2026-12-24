@@ -7,7 +7,10 @@ use soroban_sdk::{vec, Address, InvokeError, Vec};
 
 use super::common::{Setup, NOTICE, START};
 use crate::errors::Error;
-use crate::types::{CollectionStatus, PayoutStatus, DAY_IN_SECONDS, REQUEST_TTL};
+use crate::types::{
+    CollectionStatus::{Closed, Failed, Funded, Open},
+    PayoutStatus, DAY_IN_SECONDS, REQUEST_TTL,
+};
 
 const DEADLINE: u64 = START + 7 * DAY_IN_SECONDS;
 
@@ -22,10 +25,10 @@ fn check_invariants(s: &Setup, collections: &[u32], payouts: &[u32]) {
     for &id in collections {
         let info = s.client.get_collection(&id);
         let c = info.collection;
-        let (mut paid, mut refunded, mut chipped_back, mut left) = (0, 0, 0, 0);
+        let (mut paid, mut refunds, mut chipped_back, mut left) = (0, 0, 0, 0);
         for row in s.client.get_payments(&id, &0, &20).iter() {
             paid += if row.paid_at.is_some() { c.amount } else { 0 };
-            refunded += if row.refunded { c.amount } else { 0 };
+            refunds += i128::from(row.refunded);
             if let Some(share) = row.chipped_back {
                 // Nobody gets more than they paid, or both a refund and a share.
                 assert!((0..=c.amount).contains(&share));
@@ -42,10 +45,19 @@ fn check_invariants(s: &Setup, collections: &[u32], payouts: &[u32]) {
             .sum();
 
         assert_eq!(c.total, paid);
-        assert_eq!(c.left, left);
-        assert_eq!(c.balance, paid - refunded - spent - chipped_back);
-        assert!(c.balance >= 0);
-        assert!(chipped_back == 0 || info.status == CollectionStatus::Funded);
+        assert_eq!(i128::from(c.left), left + refunds);
+        // What refunds paid out: everything in a failed collection, or shares in a
+        // closed one.
+        let refunded = paid - spent - chipped_back - c.balance;
+        assert!((0..=refunds * c.amount).contains(&refunded));
+        assert!(info.status == Closed || refunded == refunds * c.amount);
+        // Nobody still in can be owed more than their payment.
+        let staying = paid - i128::from(c.left) * c.amount;
+        assert!((0..=staying).contains(&c.balance));
+        assert_eq!(
+            info.status == Closed,
+            paid >= c.target && staying < c.target
+        );
         // The slot holds an approved payout, and every approved payout that can
         // still be paid holds the slot.
         for (p, payout) in &payouts {
@@ -57,8 +69,9 @@ fn check_invariants(s: &Setup, collections: &[u32], payouts: &[u32]) {
                 assert!(!approved || expired);
             }
         }
-        assert!(refunded == 0 || info.status == CollectionStatus::Failed);
-        assert!(spent == 0 || info.status == CollectionStatus::Funded);
+        let missed = matches!(info.status, Open | Failed);
+        assert!(refunds == 0 || !matches!(info.status, Open | Funded));
+        assert!(!missed || (spent, left) == (0, 0));
         held += c.balance;
     }
     assert_eq!(held, s.balance(&s.client.address));
@@ -94,10 +107,7 @@ fn a_funded_collection_is_spent_by_two_officers() {
         s.client.pay(&member, &collection);
         check_invariants(&s, &[collection], &[]);
     }
-    assert_eq!(
-        s.client.get_collection(&collection).status,
-        CollectionStatus::Funded
-    );
+    assert_eq!(s.client.get_collection(&collection).status, Funded);
 
     let hall = s.user(0);
     let payout = s
@@ -225,7 +235,7 @@ fn random_calls_never_break_the_invariants() {
         worked
     }
 
-    const NAMES: [&str; 9] = [
+    const NAMES: [&str; 10] = [
         "pay",
         "request",
         "approve",
@@ -235,6 +245,7 @@ fn random_calls_never_break_the_invariants() {
         "chip back",
         "refund",
         "replace",
+        "refund closed",
     ];
     let mut done = [0u32; NAMES.len()];
     let mut random = Random(0x7a11_1e90_7000_0001);
@@ -300,10 +311,13 @@ fn random_calls_never_break_the_invariants() {
                 7..=8 => {
                     // The approved one if there is one: a random one is rarely ready.
                     let approved = s.client.get_collection(&id).collection.approved_payout;
+                    let status = s.client.get_collection(&id).status;
                     match s.client.try_execute_payout(&approved.unwrap_or(payout)) {
                         Ok(Ok(PayoutStatus::Failed)) => done[4] += 1,
                         result => {
-                            ok(&mut done[3], result);
+                            if ok(&mut done[3], result) && approved.is_some() {
+                                assert_eq!(status, Funded);
+                            }
                         }
                     }
                 }
@@ -335,6 +349,21 @@ fn random_calls_never_break_the_invariants() {
                 }
             }
             check_invariants(&s, &collections, &payouts);
+        }
+        // Nothing is stuck: anyone can empty every collection that cannot be spent.
+        s.set_time(now + REQUEST_TTL);
+        for id in collections {
+            let status = s.client.get_collection(&id).status;
+            if !matches!(status, Failed | Closed) {
+                continue;
+            }
+            for member in members.iter() {
+                let result = s.client.try_refund(&id, &member);
+                ok(&mut done[if status == Closed { 9 } else { 7 }], result);
+            }
+            check_invariants(&s, &collections, &payouts);
+            let info = s.client.get_collection(&id);
+            assert_eq!((info.collection.balance, info.status), (0, status));
         }
         for member in members.iter() {
             assert!(s.balance(&member) <= 100);

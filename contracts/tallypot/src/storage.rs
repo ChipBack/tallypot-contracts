@@ -143,11 +143,23 @@ pub fn require_officer(group: &Group, who: &Address) -> Result<(), Error> {
     }
 }
 
-/// `total` never goes down and a failed collection takes no payments, so a
-/// collection can never move between funded and failed.
+/// How many payers have not got their share back.
+pub fn still_in(collection: &Collection) -> i128 {
+    collection.total / collection.amount - i128::from(collection.left)
+}
+
+/// `total` and `left` never go down, and failed and closed collections take no
+/// payments. So a funded collection can only become closed, and failed and closed
+/// are final.
+///
+/// Closing counts payments, not the balance: honest spending lowers the balance too.
 pub fn status(env: &Env, collection: &Collection) -> CollectionStatus {
     if collection.total >= collection.target {
-        CollectionStatus::Funded
+        if still_in(collection) * collection.amount >= collection.target {
+            CollectionStatus::Funded
+        } else {
+            CollectionStatus::Closed
+        }
     } else if env.ledger().timestamp() <= collection.deadline {
         CollectionStatus::Open
     } else {
@@ -155,8 +167,16 @@ pub fn status(env: &Env, collection: &Collection) -> CollectionStatus {
     }
 }
 
-/// True while an approved payout is waiting or can still be paid. Only then can
-/// members chip back, and no second payout can be approved.
+pub fn require_funded(env: &Env, collection: &Collection) -> Result<(), Error> {
+    match status(env, collection) {
+        CollectionStatus::Funded => Ok(()),
+        CollectionStatus::Closed => Err(Error::CollectionClosed),
+        CollectionStatus::Open | CollectionStatus::Failed => Err(Error::NotFunded),
+    }
+}
+
+/// True while an approved payout has not been paid or run out of time. In a funded
+/// collection, members can chip back only then, and no second payout can be approved.
 pub fn has_live_payout(env: &Env, collection: &Collection) -> Result<bool, Error> {
     match collection.approved_payout {
         Some(id) => Ok(env.ledger().timestamp() <= load_payout(env, id)?.expires_at),

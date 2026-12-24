@@ -1,4 +1,4 @@
-//! Tests for `chip_back`.
+//! Tests for `chip_back`. `closing.rs` covers what happens when too many leave.
 
 use soroban_sdk::testutils::Events as _;
 use soroban_sdk::{Address, Event as _, Vec};
@@ -9,24 +9,29 @@ use crate::events::ChippedBack;
 use crate::types::{PayoutStatus, DAY_IN_SECONDS, REQUEST_TTL};
 
 /// A collection of 10 each, paid by every member but the last.
-struct Pot {
-    s: Setup,
-    collection: u32,
-    a: Address,
-    b: Address,
-    members: Vec<Address>,
-    payee: Address,
+pub struct Pot {
+    pub s: Setup,
+    pub collection: u32,
+    pub a: Address,
+    pub b: Address,
+    pub members: Vec<Address>,
+    pub payee: Address,
 }
 
 impl Pot {
-    fn new(payers: u32) -> Self {
+    /// The target needs every payer, so the first one to leave closes it.
+    pub fn new(payers: u32) -> Self {
+        Self::with_target(payers, i128::from(payers) * 10)
+    }
+
+    pub fn with_target(payers: u32, target: i128) -> Self {
         let s = Setup::new();
         let (group, officers) = s.save_group(3);
         let mut members = Vec::new(&s.env);
         for _ in 0..=payers {
             members.push_back(s.save_member(group, 10));
         }
-        let collection = s.save_collection(group, i128::from(payers) * 10, 0);
+        let collection = s.save_collection(group, target, 0);
         for member in members.iter().take(payers as usize) {
             s.client.pay(&member, &collection);
         }
@@ -41,21 +46,21 @@ impl Pot {
         }
     }
 
-    fn request(&self, amount: i128) -> u32 {
+    pub fn request(&self, amount: i128) -> u32 {
         let note = self.s.text("Hall");
         self.s
             .client
             .request_payout(&self.a, &self.collection, &self.payee, &amount, &note)
     }
 
-    fn approved(&self, amount: i128) -> u32 {
+    pub fn approved(&self, amount: i128) -> u32 {
         let id = self.request(amount);
         self.s.client.approve_payout(&self.b, &id);
         id
     }
 
     /// Pays out `amount` and returns the time it was paid.
-    fn spend(&self, amount: i128) -> u64 {
+    pub fn spend(&self, amount: i128) -> u64 {
         let id = self.approved(amount);
         let time = self.s.env.ledger().timestamp() + NOTICE;
         self.s.set_time(time);
@@ -63,7 +68,7 @@ impl Pot {
         time
     }
 
-    fn chip_back(&self, member: u32) -> Result<i128, Error> {
+    pub fn chip_back(&self, member: u32) -> Result<i128, Error> {
         self.s
             .client
             .try_chip_back(&self.members.get_unchecked(member), &self.collection)
@@ -71,7 +76,7 @@ impl Pot {
             .map_err(|e| e.unwrap())
     }
 
-    fn held(&self) -> i128 {
+    pub fn held(&self) -> i128 {
         let held = self
             .s
             .client
@@ -85,7 +90,7 @@ impl Pot {
 
 #[test]
 fn a_member_takes_their_share_back_and_is_recorded_as_gone() {
-    let p = Pot::new(3);
+    let p = Pot::with_target(3, 20);
     p.approved(30);
     let leaver = p.members.get_unchecked(1);
     assert_eq!(p.s.client.chip_back(&leaver, &p.collection), 10);
@@ -118,7 +123,7 @@ fn a_member_takes_their_share_back_and_is_recorded_as_gone() {
 
 #[test]
 fn one_member_leaving_defeats_a_payout_of_everything() {
-    let p = Pot::new(3);
+    let p = Pot::with_target(3, 20);
     let id = p.approved(30);
     assert_eq!(p.chip_back(0), Ok(10));
     p.s.set_time(START + NOTICE);
@@ -126,14 +131,15 @@ fn one_member_leaving_defeats_a_payout_of_everything() {
     assert_eq!(p.s.client.get_payout(&id).status, PayoutStatus::Failed);
     assert_eq!((p.held(), p.s.balance(&p.payee)), (20, 0));
 
-    // The slot is free, so the rest can still be spent after a new wait.
+    // The target is still met and the slot is free, so the rest can be spent after a
+    // new wait.
     p.approved(20);
 }
 
 #[test]
 fn a_smaller_payout_goes_through_until_too_many_leave() {
     for (leavers, expected) in [(2, PayoutStatus::Executed), (3, PayoutStatus::Failed)] {
-        let p = Pot::new(5);
+        let p = Pot::with_target(5, 20);
         let id = p.approved(30);
         for member in 0..leavers {
             assert_eq!(p.chip_back(member), Ok(10));
@@ -174,12 +180,15 @@ fn a_late_payer_shares_what_was_already_spent() {
 }
 
 #[test]
-fn a_late_payer_after_everyone_left_can_only_get_their_own_money() {
+fn nobody_can_pay_in_after_everyone_left() {
     let p = Pot::new(2);
     let id = p.approved(20);
     assert_eq!((p.chip_back(0), p.chip_back(1)), (Ok(10), Ok(10)));
-    p.s.client.pay(&p.members.get_unchecked(2), &p.collection);
-    assert_eq!(p.chip_back(2), Ok(10));
+    assert_eq!(
+        p.s.client
+            .try_pay(&p.members.get_unchecked(2), &p.collection),
+        Err(Ok(Error::CollectionClosed))
+    );
     assert_eq!(p.held(), 0);
     p.s.set_time(START + NOTICE);
     assert_eq!(p.s.client.execute_payout(&id), PayoutStatus::Failed);
@@ -187,7 +196,7 @@ fn a_late_payer_after_everyone_left_can_only_get_their_own_money() {
 
 #[test]
 fn a_member_can_leave_only_once_and_cannot_pay_again() {
-    let p = Pot::new(3);
+    let p = Pot::with_target(3, 20);
     p.approved(30);
     let leaver = p.members.get_unchecked(0);
     assert_eq!(p.chip_back(0), Ok(10));
@@ -227,7 +236,7 @@ fn only_payers_can_chip_back() {
 
 #[test]
 fn chipping_back_needs_a_live_approved_payout() {
-    let p = Pot::new(6);
+    let p = Pot::with_target(6, 20);
     let refused = Err(Error::NoLivePayout);
     assert_eq!(p.chip_back(0), refused);
     let first = p.request(10);
