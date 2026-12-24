@@ -79,13 +79,43 @@ one in this repository.
 
 ## Testnet deployment
 
-Deployed on 23 December 2026 with the script above. It holds test money only. It was
-deployed before collections could close below their target, so it does not have that rule.
+Deployed on 24 December 2026 with the script above. It holds test money only.
+
+- Contract: [`CAEGFIRFOOPXOEFP5E5WOBNH33TCVQEI2C5BJ5YFSISTJDBGOJJVFZMX`](https://stellar.expert/explorer/testnet/contract/CAEGFIRFOOPXOEFP5E5WOBNH33TCVQEI2C5BJ5YFSISTJDBGOJJVFZMX)
+- Wasm hash: `f7be193411520b94c03bbe79cf177518a9a6bf1e835c92370fa1287a211acf6d`
+- Shortest notice period: 60 seconds. This is for demonstration only; a real deployment
+  should use at least one day.
+
+Two paths were run there with test XLM. Each member pays 5 XLM, the target is 15 XLM and
+the notice period is 60 seconds.
+
+| Step | Transactions |
+|---|---|
+| **Setup** | |
+| Deploy the contract | [`0278f544`](https://stellar.expert/explorer/testnet/tx/0278f54499f01127108531efd0d779dbbf453a58a2d759e2e55499b394b9fc36) |
+| Create a group with 3 officers, then add 3 members | [`9f1f8edc`](https://stellar.expert/explorer/testnet/tx/9f1f8edc5b12267f5516e0bac048e0580609985a584bfda65c2553ee2a9ccd9e), [`6e3fbe72`](https://stellar.expert/explorer/testnet/tx/6e3fbe72fe3502cf7c70abc23c073b015effc4ac4771f668527b1d9408a92084) |
+| **Honest payout: it waits, then it is paid** | |
+| Open collection 0 | [`59800fb1`](https://stellar.expert/explorer/testnet/tx/59800fb1231682ec5a1d3fff79ce2c71b32b2320282c100904304395725454ff) |
+| 3 members pay | [`93b8afb5`](https://stellar.expert/explorer/testnet/tx/93b8afb52ccfa429969eb3fe3ee5efe34c04881871081936e1d4453eb988c155), [`a307545f`](https://stellar.expert/explorer/testnet/tx/a307545fcc1c9225b94bc3a1c124f11a3a06e10b90e96abe13499b5457602066), [`6b15f70c`](https://stellar.expert/explorer/testnet/tx/6b15f70ca8a656627f0afec11a7fa3beb4a9c0d7dbbb2542faf5cc9405e35fdf) |
+| Two officers request and approve a 12 XLM payout | [`8409aa0a`](https://stellar.expert/explorer/testnet/tx/8409aa0a49af6fa48a119a03833054487749de20add03f848f6f79842867d7d0), [`bbdc82c3`](https://stellar.expert/explorer/testnet/tx/bbdc82c3914088f5c74dc7d22835af4048dbf93e8ab54c40b47904e5dc28a8c7) |
+| After the wait the payee gets 12 XLM | [`2d19e20d`](https://stellar.expert/explorer/testnet/tx/2d19e20da7599c4487f7b0d6cc9aca1c7c41fcc53bba6f929172bd94068c9401) |
+| **Attempted theft: one member saves everyone's money** | |
+| Open collection 1 | [`5f98bb7e`](https://stellar.expert/explorer/testnet/tx/5f98bb7eee155d2a7dd74ad1458416d5cef22bc2395b919a069110cd438f58d8) |
+| 3 members pay | [`00249e00`](https://stellar.expert/explorer/testnet/tx/00249e00178d9c06f3ba485610ac844034fab19b5c1997ecb0d0be3ab26121e6), [`24182222`](https://stellar.expert/explorer/testnet/tx/2418222241def54a82bc190a06262e4fee34e7e17055c882b01ebf998f21ac62), [`91205d37`](https://stellar.expert/explorer/testnet/tx/91205d377bfdff43592acf85f7ae47bf280bd50ddf80a0cd51a31dadf0948438) |
+| Two officers request and approve a payout of all 15 XLM | [`776431e6`](https://stellar.expert/explorer/testnet/tx/776431e6628e1fdbf8ee099a77c8338c3f2f615ffd0ba92ba81c97b291b32ef0), [`2d38cb21`](https://stellar.expert/explorer/testnet/tx/2d38cb21538169154aae0e419dd07972c6bdb6b3ec8252e1fdeab193a4f15d21) |
+| One member chips back 5 XLM, which closes the collection | [`e67669c5`](https://stellar.expert/explorer/testnet/tx/e67669c5ff4d0f8d0d3b07dac3adc12819cf42903ac2e131e243fee363b5537a) |
+| Our backend refunds the other two, who did nothing, within a minute | [`b50e656f`](https://stellar.expert/explorer/testnet/tx/b50e656fb7ddaf1a44804f62153c68d9401ebb05260d7accda64c203144387d6), [`e90a9f86`](https://stellar.expert/explorer/testnet/tx/e90a9f8689fea843f477de7a950fd7e6f7c25052291c508c0fe781ec12124640) |
+| After the wait the payout is recorded as `Failed` and the payee gets nothing | [`525069bc`](https://stellar.expert/explorer/testnet/tx/525069bc1d2a5ce667466f1533781e718353ce7ee16bc24ed7e36252565743c5) |
+
+Once it was closed, an officer who asked for the other 10 XLM got `CollectionClosed`.
+
+### Earlier deployment
+
+The first contract, from 23 December 2026, does not close below the target. The live web
+app and backend still use it, until they move to the new one.
 
 - Contract: [`CDWAXCB5AY2OYSSHUQ2RS7NHB5HEPT3I2ENMFCZX3W6TAFANI2U5XF3B`](https://stellar.expert/explorer/testnet/contract/CDWAXCB5AY2OYSSHUQ2RS7NHB5HEPT3I2ENMFCZX3W6TAFANI2U5XF3B)
 - Wasm hash: `1e6324dd09bc1d03c5818d128c002e54f869a6298b962ed2f59aaacc9c3fa557`
-- Shortest notice period: 60 seconds. This is for demonstration only; a real deployment
-  should use at least one day.
 
 Three paths were run there with test XLM. Each member pays 5 XLM, the target is 15 XLM
 and the notice period is 60 seconds.
