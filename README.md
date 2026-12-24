@@ -79,7 +79,8 @@ one in this repository.
 
 ## Testnet deployment
 
-Deployed on 24 December 2026 with the script above. It holds test money only.
+Deployed on 24 December 2026 with the script above. The live web app and backend use it.
+It holds test money only.
 
 - Contract: [`CAEGFIRFOOPXOEFP5E5WOBNH33TCVQEI2C5BJ5YFSISTJDBGOJJVFZMX`](https://stellar.expert/explorer/testnet/contract/CAEGFIRFOOPXOEFP5E5WOBNH33TCVQEI2C5BJ5YFSISTJDBGOJJVFZMX)
 - Wasm hash: `f7be193411520b94c03bbe79cf177518a9a6bf1e835c92370fa1287a211acf6d`
@@ -112,7 +113,7 @@ Once it was closed, an officer who asked for the other 10 XLM got `CollectionClo
 ### Earlier deployment
 
 The first contract, from 23 December 2026, does not close below the target. The live web
-app and backend still use it, until they move to the new one.
+app and backend used it until 24 December. Groups made there are not in the app any more.
 
 - Contract: [`CDWAXCB5AY2OYSSHUQ2RS7NHB5HEPT3I2ENMFCZX3W6TAFANI2U5XF3B`](https://stellar.expert/explorer/testnet/contract/CDWAXCB5AY2OYSSHUQ2RS7NHB5HEPT3I2ENMFCZX3W6TAFANI2U5XF3B)
 - Wasm hash: `1e6324dd09bc1d03c5818d128c002e54f869a6298b962ed2f59aaacc9c3fa557`
