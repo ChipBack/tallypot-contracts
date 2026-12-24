@@ -5,7 +5,8 @@
 //! money. If it is not, every payer gets their money back.
 //!
 //! An approved payout waits before it is paid. During the wait any payer can chip
-//! back: take their share of what is left and leave.
+//! back: take their share of what is left and leave. If the payers still in no longer
+//! add up to the target, the collection closes and the rest goes back to them.
 
 use soroban_sdk::{contract, contractimpl, Address, Env, String, Vec};
 
@@ -106,14 +107,16 @@ impl Tallypot {
         collections::pay(&env, member, collection_id)
     }
 
-    /// Returns a payer's money from a failed collection. Anyone can call it, because
-    /// the money can only go to the payer.
+    /// Returns a payer's money from a failed collection, or their share of what is left
+    /// in a closed one. Anyone can call it, because the money can only go to the payer.
     pub fn refund(env: Env, collection_id: u32, member: Address) -> Result<(), Error> {
         collections::refund(&env, collection_id, member)
     }
 
     /// Takes back the member's share of what is left, and returns it. Works only while
-    /// an approved payout has not been paid. The member cannot pay in again.
+    /// an approved payout has not been paid, or once the collection is closed. The member
+    /// cannot pay in again. Closes the collection if the payers still in no longer add up
+    /// to the target.
     pub fn chip_back(env: Env, member: Address, collection_id: u32) -> Result<i128, Error> {
         collections::chip_back(&env, member, collection_id)
     }
@@ -151,7 +154,8 @@ impl Tallypot {
     }
 
     /// Pays an approved payout once its wait is over. Anyone can call it. Returns
-    /// `Failed` if too little money is left, or if either officer was replaced.
+    /// `Failed` if the collection is closed, if too little money is left, or if either
+    /// officer was replaced.
     pub fn execute_payout(env: Env, payout_id: u32) -> Result<PayoutStatus, Error> {
         payouts::execute_payout(&env, payout_id)
     }

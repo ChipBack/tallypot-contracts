@@ -307,6 +307,7 @@ fn a_failed_collection_refunds_each_payer_once_without_signatures() {
         assert_eq!(s.balance(&payer), FUNDS);
         let c = s.client.get_collection(&id).collection;
         assert_eq!((c.total, c.balance), (20, 20 - n * AMOUNT));
+        assert_eq!(i128::from(c.left), n);
         assert_eq!(s.balance(&s.client.address), c.balance);
         assert_eq!(
             s.client.try_refund(&id, &payer),

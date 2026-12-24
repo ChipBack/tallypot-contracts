@@ -1,7 +1,7 @@
 use soroban_sdk::{token::TokenClient, Address, Env, String, Vec};
 
 use crate::errors::Error;
-use crate::events::{ChippedBack, CollectionOpened, Paid, Refunded};
+use crate::events::{ChippedBack, CollectionClosed, CollectionOpened, Paid, Refunded};
 use crate::groups;
 use crate::storage;
 use crate::types::{
@@ -73,7 +73,10 @@ pub fn pay(env: &Env, member: Address, collection_id: u32) -> Result<(), Error> 
     if !storage::is_member(env, collection.group_id, &member) {
         return Err(Error::NotMember);
     }
-    if storage::status(env, &collection) == CollectionStatus::Failed {
+    if matches!(
+        storage::status(env, &collection),
+        CollectionStatus::Failed | CollectionStatus::Closed
+    ) {
         return Err(Error::CollectionClosed);
     }
     if storage::get_payment(env, collection_id, &member).is_some() {
@@ -109,22 +112,49 @@ pub fn pay(env: &Env, member: Address, collection_id: u32) -> Result<(), Error> 
     Ok(())
 }
 
-/// Needs no signature: the money can only go back to the member who paid it.
-pub fn refund(env: &Env, collection_id: u32, member: Address) -> Result<(), Error> {
-    let mut collection = storage::load_collection(env, collection_id)?;
-    if storage::status(env, &collection) != CollectionStatus::Failed {
-        return Err(Error::NotRefundable);
-    }
-    let mut payment = storage::get_payment(env, collection_id, &member).ok_or(Error::NotPaid)?;
+/// Returns the payment of a member who has not had their money back yet.
+fn load_payer(env: &Env, collection_id: u32, member: &Address) -> Result<Payment, Error> {
+    let payment = storage::get_payment(env, collection_id, member).ok_or(Error::NotPaid)?;
     if payment.refunded {
         return Err(Error::AlreadyRefunded);
     }
+    if payment.chipped_back.is_some() {
+        return Err(Error::AlreadyLeft);
+    }
+    Ok(payment)
+}
+
+/// Takes one payer's equal share of what is left out of the collection. The caller
+/// saves it and sends the money.
+///
+/// Every payer paid the same amount and the balance is never above that amount per
+/// payer still in, so a share is never more than the member paid.
+fn take_share(collection: &mut Collection) -> i128 {
+    // Rounds down. What that leaves goes to whoever is last.
+    let share = collection.balance / storage::still_in(collection);
+    collection.balance -= share;
+    collection.left += 1;
+    share
+}
+
+/// Needs no signature: the money can only go back to the member who paid it.
+///
+/// Nothing was ever spent from a failed collection, so there a share is the full
+/// payment.
+pub fn refund(env: &Env, collection_id: u32, member: Address) -> Result<(), Error> {
+    let mut collection = storage::load_collection(env, collection_id)?;
+    if !matches!(
+        storage::status(env, &collection),
+        CollectionStatus::Failed | CollectionStatus::Closed
+    ) {
+        return Err(Error::NotRefundable);
+    }
+    let mut payment = load_payer(env, collection_id, &member)?;
 
     let group = storage::load_group(env, collection.group_id)?;
-    let amount = collection.amount;
+    let amount = take_share(&mut collection);
     payment.refunded = true;
     storage::save_payment(env, collection_id, &member, &payment);
-    collection.balance -= amount;
     storage::save_collection(env, collection_id, &collection);
 
     storage::extend_instance(env);
@@ -139,29 +169,23 @@ pub fn refund(env: &Env, collection_id: u32, member: Address) -> Result<(), Erro
 }
 
 /// Pays the member an equal share of what is left. Works only while an approved
-/// payout has not been paid, so members can leave before the money does.
+/// payout has not been paid, so members can leave before the money does, or once the
+/// collection is closed, so that nobody is refused for tapping a moment too late.
 ///
-/// Every payer paid the same amount and the balance is never above that amount per
-/// payer still in, so a share is never more than the member paid.
+/// The collection closes when the payers still in no longer add up to the target.
 pub fn chip_back(env: &Env, member: Address, collection_id: u32) -> Result<i128, Error> {
     member.require_auth();
     let mut collection = storage::load_collection(env, collection_id)?;
-    if !storage::has_live_payout(env, &collection)? {
+    let was_closed = storage::status(env, &collection) == CollectionStatus::Closed;
+    if !was_closed && !storage::has_live_payout(env, &collection)? {
         return Err(Error::NoLivePayout);
     }
-    let mut payment = storage::get_payment(env, collection_id, &member).ok_or(Error::NotPaid)?;
-    if payment.chipped_back.is_some() {
-        return Err(Error::AlreadyLeft);
-    }
+    let mut payment = load_payer(env, collection_id, &member)?;
 
     let group = storage::load_group(env, collection.group_id)?;
-    let still_in = collection.total / collection.amount - i128::from(collection.left);
-    // Rounds down. What that leaves goes to whoever leaves last.
-    let amount = collection.balance / still_in;
+    let amount = take_share(&mut collection);
     payment.chipped_back = Some(amount);
     storage::save_payment(env, collection_id, &member, &payment);
-    collection.balance -= amount;
-    collection.left += 1;
     storage::save_collection(env, collection_id, &collection);
 
     storage::extend_instance(env);
@@ -172,6 +196,13 @@ pub fn chip_back(env: &Env, member: Address, collection_id: u32) -> Result<i128,
         amount,
     }
     .publish(env);
+    if !was_closed && storage::status(env, &collection) == CollectionStatus::Closed {
+        CollectionClosed {
+            collection_id,
+            balance: collection.balance,
+        }
+        .publish(env);
+    }
     Ok(amount)
 }
 

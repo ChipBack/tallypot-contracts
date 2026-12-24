@@ -58,6 +58,14 @@ pub struct ChippedBack {
     pub amount: i128,
 }
 
+/// Too many payers left. `balance` is what the others can now be refunded.
+#[contractevent]
+pub struct CollectionClosed {
+    #[topic]
+    pub collection_id: u32,
+    pub balance: i128,
+}
+
 #[contractevent]
 pub struct PayoutRequested {
     #[topic]
