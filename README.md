@@ -156,3 +156,7 @@ The contract is in `contracts/tallypot/src`.
 | `groups.rs`, `collections.rs` | Groups, members, payments, refunds, chip back |
 | `payouts.rs`, `officers.rs` | Payouts and officer changes, which need two officers |
 | `test/` | One test file per module; shared setup in `common.rs` |
+
+## License
+
+[MIT](LICENSE)
