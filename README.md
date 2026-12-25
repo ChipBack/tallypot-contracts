@@ -1,5 +1,9 @@
 # tallypot-contracts
 
+> **Looking for the whole project?** All of ChipBack's code is together in
+> [ChipBack/chipback](https://github.com/ChipBack/chipback). Start there.
+> This repository has the pull requests and issues for the contract.
+
 The Soroban contract behind [ChipBack](https://github.com/ChipBack): all-or-nothing
 group collections on Stellar, where members can leave before their money is spent.
 
